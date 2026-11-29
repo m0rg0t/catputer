@@ -1,6 +1,25 @@
 # Implementation and verification
 
-This is the development candidate for the accepted plan, version **0.1.13-dev**. Version 0.1.12 was the first build prepared for a public catalog; the status is unchanged. It keeps both sound candidates available for listening and physical testing. The production engine has not been selected.
+This is the development candidate for the accepted plan, version **0.1.14-dev**. Version 0.1.12 was the first build prepared for a public catalog; the status is unchanged. It keeps both sound candidates available for listening and physical testing. The production engine has not been selected.
+
+## M5Unified 0.2.20: sample pair order · 0.1.14-dev
+
+This version changes only the library pins: M5Unified goes from 0.2.17 to 0.2.20, and M5GFX goes from 0.2.22 to 0.2.27, which M5Unified 0.2.20 requires. The music engine, the score and the app's audio code are unchanged. **Nobody has listened to it on hardware yet.** The owner plans to compare 0.1.13-dev and 0.1.14-dev through headphones on the ADV.
+
+**Why.** [Issue #7](https://github.com/m0rg0t/catputer/issues/7) reports a high-pitched sound that follows the melody and bass notes through the 3.5 mm jack. M5Unified 0.2.17 packs two 16-bit samples into each 32-bit I²S word with the earlier sample in the upper half. The ESP32-S3's I²S peripheral sends the lower half first, so each pair of samples is reversed on the wire. Upstream fixed this in [commit `1fd73f3e`](https://github.com/m5stack/M5Unified/commit/1fd73f3e) (M5Unified issue #303), first released in 0.2.20. Reversing pairs adds a mirror of the signal around fs/2. At the app's 32 kHz, each note at *f* gets a tone at 16 kHz − *f*. A host calculation with pure tones put it at −33 dB for 110 Hz (mirror at 15.9 kHz), −21 dB for 440 Hz (15.6 kHz) and −15 dB for 880 Hz (15.1 kHz), relative to the note. Native renders and the web player never go through this code, which is consistent with the clean desktop clips in the issue review. The built-in speaker reproduces little near 15 kHz, while headphones do. The original Cardputer uses the same code, so the fix applies there too. Whether this is the sound in issue #7, or the unidentified artifacts reported for 0.1.12-dev, still needs a listening or recording comparison.
+
+| Check | Result |
+| --- | --- |
+| Fix compiled in | The pinned platform is Arduino core 2.0.17 with ESP-IDF 4.4, whose `soc_caps.h` has no `SOC_I2S_HW_VERSION_*`. Preprocessing `Speaker_Class.cpp` with the real build flags defines `M5UNIFIED_I2S_HW_V2 1` through the upstream IDF 4 fallback, so the corrected packing is selected |
+| Output rate | 32,000 Hz still divides exactly (120 MHz / (117 + 3/16) / 32). The new low-rate divider clamp does not apply, so M5Unified still does not resample |
+| Buffer rotation | The slot-ownership rework keeps a playing request counted by `isPlaying()` until the next one is adopted. The documented three-buffer rotation in `audioTask` stays valid |
+| Gain | The magnification formula, the mono L+R sum and the master/channel volume math are unchanged. The ~0.98× driver gain bound in `test_output_gain` still applies |
+| ADV codec and pins | The Cardputer/ADV speaker pins and the ES8311 enable callback (register 0x32 = 0xBF) are unchanged. The disable callback is still empty |
+| M5GFX 0.2.27 | Fixes an ADV being detected as a plain Cardputer when an I²C Cap or Unit is attached ([M5GFX #233](https://github.com/m5stack/M5GFX/pull/233)). The RGB565 byte-swap path used by `setSwapBytes(true)` is unchanged; the color changes only add an RGB888 mode for HDMI |
+| Native suites | 9 of 9 CTest suites pass; 61 Python tests pass |
+| Firmware build | 776,160 bytes against the 1,310,720-byte compact application profile. Static RAM 94,544 bytes |
+
+Not checked: listening or a jack recording on the ADV, display colors and keyboard on the new pins, render timing, and anything on the original Cardputer.
 
 ## Original Cardputer · built blind, untested
 
