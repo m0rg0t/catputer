@@ -16,8 +16,8 @@ Firmware dependencies retain their own licenses; consult the pinned source distr
 
 | Dependency | Pin | License/source |
 | --- | --- | --- |
-| M5Unified | 0.2.17 | MIT; https://github.com/m5stack/M5Unified |
-| M5GFX | 0.2.22 | MIT; https://github.com/m5stack/M5GFX |
+| M5Unified | 0.2.20 | MIT; https://github.com/m5stack/M5Unified |
+| M5GFX | 0.2.27 | MIT; https://github.com/m5stack/M5GFX |
 | M5Cardputer | 1.1.1 | MIT; https://github.com/m5stack/M5Cardputer |
 | Arduino-ESP32 | 2.0.17 through PlatformIO espressif32 7.0.1 | LGPL-2.1-or-later with bundled components; https://github.com/espressif/arduino-esp32 |
 | ESP-IDF components | Bundled with Arduino | Apache-2.0 and component licenses; https://github.com/espressif/esp-idf |

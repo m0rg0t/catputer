@@ -87,7 +87,7 @@ void testGainCurveAndLegacyCompatibility() {
 }
 
 void testDriverAndPcmBounds() {
-    // Pinned M5Unified 0.2.17 duplicates mono L/R, squares master/channel
+    // Pinned M5Unified 0.2.20 duplicates mono L/R, squares master/channel
     // volume, and shifts its mixer by 8. Magnification8 keeps its final PCM
     // conversion below unity; magnification16 would be about 1.97x.
     constexpr double driverGain = 2.0 * OutputGain::kSpeakerMagnification *

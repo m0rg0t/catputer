@@ -7,7 +7,7 @@ An offline, endless lofi radio for **M5Stack Cardputer ADV**. The ESP32-S3 compo
 ![Sunny room, rendered on desktop](docs/media/scene-day.gif)
 ![Night room, rendered on desktop](docs/media/scene.gif)
 
-**Version 0.1.13-dev · development candidate.** The native preview and firmware share the music engine and 240 × 135 drawing code. This update adds a small plate reverb and slow, irregular tape drift. The notes are unchanged: schema-6 favorites replay the same tune, in a roomier sound. Version 0.1.11-dev rewrote the melody into repeating eight-bar phrases with ninth chords, a lazier groove and tape-style saturation. On 2026-11-11 the user ran this build on a Cardputer ADV from the standalone full image and reported that the sound is pleasant overall, with artifacts that were already there before the reverb. That is one listening report: render timing, display and long sessions are not measured, and the M5Apps package of this version was not installed. This is an independent project, inspired by the atmosphere of cozy study radio.
+**Version 0.1.14-dev · development candidate.** The native preview and firmware share the music engine and 240 × 135 drawing code. This update moves to M5Unified 0.2.20, which fixes the order of sample pairs sent over I²S on the ESP32-S3. The old order mirrored every note to a quiet tone near 16 kHz, which was a likely cause of the high whine through the headphone jack reported in [issue #7](https://github.com/m0rg0t/catputer/issues/7). Nobody has listened to the fix on hardware yet ([details](docs/VERIFICATION.md#m5unified-0220-sample-pair-order--0114-dev)). Version 0.1.12-dev added a small plate reverb and slow, irregular tape drift. The notes are unchanged: schema-6 favorites replay the same tune, in a roomier sound. Version 0.1.11-dev rewrote the melody into repeating eight-bar phrases with ninth chords, a lazier groove and tape-style saturation. On 2026-11-11 the user ran the 0.1.12-dev build on a Cardputer ADV from the standalone full image and reported that the sound is pleasant overall, with artifacts that were already there before the reverb. That is one listening report: render timing, display and long sessions are not measured, and the M5Apps package of this version was not installed. This is an independent project, inspired by the atmosphere of cozy study radio.
 
 ## What works in this implementation
 
@@ -107,7 +107,7 @@ pio run -d firmware -e lofi-adv
 python3 tools/build_release.py
 ```
 
-Pinned stack: espressif32 `7.0.1`, M5Unified `0.2.17`, M5GFX `0.2.22`, M5Cardputer `1.1.1`. No PSRAM is assumed. Output is mono PCM16 at 32 kHz, with twelve bounded voices, a half-rate plate reverb and fixed audio/scene storage. A post-build check enforces the conservative `0x140000` byte app profile.
+Pinned stack: espressif32 `7.0.1`, M5Unified `0.2.20`, M5GFX `0.2.27`, M5Cardputer `1.1.1`. No PSRAM is assumed. Output is mono PCM16 at 32 kHz, with twelve bounded voices, a half-rate plate reverb and fixed audio/scene storage. A post-build check enforces the conservative `0x140000` byte app profile.
 
 For a device without M5Apps, `python3 tools/build_full_image.py` also packages a standalone whole-flash image (bootloader, partition table and application). Writing it replaces the installed launcher; see [the full-image guide](docs/INSTALL_FULL.md). It was written to one Cardputer ADV on 2026-11-11 and its owner reported that startup, music, keys and SD settings work from it; nothing was measured.
 

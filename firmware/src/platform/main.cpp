@@ -34,7 +34,7 @@ constexpr char kBuildIdentity[]="cardputer-adv-lofi/application/" LOFI_VERSION;
 
 void quietAdvCodec() {
     if(M5.getBoard()!=m5::board_t::board_M5CardputerADV) return;
-    // M5Unified 0.2.17's Cardputer ADV disable callback is empty. Mirror the
+    // M5Unified 0.2.20's Cardputer ADV disable callback is empty. Mirror the
     // verified Hermes shutdown state after I2S stops so failures stay quiet.
     M5Cardputer.In_I2C.writeRegister8(0x18,0x31,0x60,100000);
     M5Cardputer.In_I2C.writeRegister8(0x18,0x32,0x00,100000);
@@ -74,7 +74,7 @@ void storageTask(void*) {
     }
 }
 void audioTask(void*) {
-    // M5Unified 0.2.17 explicitly requires three runtime buffers in rotation:
+    // M5Unified 0.2.20 explicitly requires three runtime buffers in rotation:
     // at most two are queued, so the third remains application-owned while filled.
     static std::int16_t pcm[3][512];
     unsigned index=0;bool pending=false,started=false;
@@ -162,7 +162,7 @@ void setup() {
     Serial.begin(115200);
     auto config=M5.config();config.internal_mic=false;config.internal_spk=true;
     M5Cardputer.begin(config,true);M5Cardputer.Display.setRotation(1);M5Cardputer.Display.setBrightness(150);
-    // Frame::rowRgb565 emits host-order words. M5GFX 0.2.22 otherwise treats
+    // Frame::rowRgb565 emits host-order words. M5GFX 0.2.27 otherwise treats
     // uint16_t image data as already swapped for the LCD, scrambling colors.
     M5Cardputer.Display.setSwapBytes(true);
     // The ADV is the tested target. The original Cardputer shares the I2S,
