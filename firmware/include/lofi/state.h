@@ -6,7 +6,7 @@
 
 namespace lofi {
 constexpr std::size_t kMaxFavorites = 8;
-// The first two formats are exactly 160 bytes. Formats 3 through 5 append typed
+// The first two formats are exactly 160 bytes. Formats 3 through 6 append typed
 // instrument/meter settings while retaining the original favorite records.
 // Format 4 assigns the previously reserved header byte to auto-dim.
 // Format 5 permits Sunny as mood 3; all byte positions stay unchanged.
@@ -17,7 +17,9 @@ constexpr std::uint8_t kStateFormatLegacy = 1;
 constexpr std::uint8_t kStateFormatBpm = 2;
 constexpr std::uint8_t kStateFormatInstruments = 3;
 constexpr std::uint8_t kStateFormatAutoDim = 4;
-constexpr std::uint8_t kStateFormatCurrent = 5;
+constexpr std::uint8_t kStateFormatSunny = 5;
+// Format 6 stores manual instrumentation in bit 7 of the motion byte.
+constexpr std::uint8_t kStateFormatCurrent = 6;
 static_assert(kMusicMaxBpm <= 255, "Persisted BPM bytes must hold the full manual range");
 static_assert(kStateBytes <= 255, "Persisted state length must fit the header byte");
 static_assert(kMusicSchemaVersion <= 255, "Favorite schema must fit the saved format");
@@ -42,6 +44,7 @@ struct Settings {
     BassTone bassTone = BassTone::Round;
     // 0 disables idle dimming; the supported delays are 30, 60 and 120 seconds.
     std::uint8_t autoDimSeconds = 60;
+    bool autoInstruments = true;
 };
 struct Favorite {
     std::uint64_t seed = 0;

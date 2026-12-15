@@ -99,6 +99,11 @@ Options options(int argc,char** argv) {
         } else throw std::runtime_error("Unknown option: "+a);
     }
     if(!o.meta.empty() && o.wav.empty()) throw std::runtime_error("--meta requires --wav");
+    Config defaults=o.config;
+    applyMoodInstruments(defaults);
+    if(!o.keysExplicit) o.config.keysTone=defaults.keysTone;
+    if(!o.leadExplicit) o.config.leadTone=defaults.leadTone;
+    if(!o.bassExplicit) o.config.bassTone=defaults.bassTone;
     return o;
 }
 void parent(const fs::path& p) { if(!p.parent_path().empty()) fs::create_directories(p.parent_path()); }
@@ -214,6 +219,7 @@ void ppm(const fs::path& path,const Frame& frame,unsigned brightness=255) {
 }
 void exportScreens(const Options& o) {
     Controller controller(o.config.seed); controller.saved.settings.mood=static_cast<std::uint8_t>(o.config.mood);controller.saved.settings.engine=static_cast<std::uint8_t>(o.config.soundEngine);controller.saved.settings.texture=o.config.texture;controller.saved.settings.bpm=o.config.bpm;
+    controller.saved.settings.autoInstruments=!(o.keysExplicit || o.leadExplicit || o.bassExplicit);
     controller.saved.settings.meter=o.config.meter;controller.saved.settings.keysTone=o.config.keysTone;
     controller.saved.settings.leadTone=o.config.leadTone;controller.saved.settings.bassTone=o.config.bassTone;
     if(o.volumeExplicit) controller.saved.settings.volume=o.volume;
@@ -244,6 +250,7 @@ void exportScreens(const Options& o) {
         controller.saved.settings.bpm=0;auto automatic=o.config;automatic.bpm=0;engine.reset(automatic);controller.setSnapshot(engine.snapshot());
         shot("19-bpm-auto");
         controller.key('i');shot("20-instruments");
+        controller.saved.settings.autoInstruments=false;
         controller.saved.settings.keysTone=Tone::NylonGuitar;controller.saved.settings.leadTone=Tone::SoftFlute;
         controller.saved.settings.bassTone=BassTone::Upright;controller.view.selection=1;shot("21-instrument-selection");
         for(const auto meter:{MusicMeter::FourFour,MusicMeter::ThreeFour,MusicMeter::SixEight}) {
@@ -302,14 +309,11 @@ void exportScreens(const Options& o) {
         }
     }
 }
-void action(Engine& engine,const Action& a) {
-    switch(a.kind) {case ActionKind::Config:engine.requestConfig(a.config);if(a.restartSession)engine.requestNext(a.config.seed);break;case ActionKind::Pause:engine.pause(a.paused);break;case ActionKind::Next:engine.requestNext();break;case ActionKind::None:break;}
-}
 int interactive(const Options& o) {
 #ifdef LOFI_HAS_SDL
     if(SDL_Init(SDL_INIT_VIDEO|(o.noAudio?0:SDL_INIT_AUDIO))!=0) throw std::runtime_error(SDL_GetError());
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"0");
-    auto* window=SDL_CreateWindow("Catputer | SPACE play | M moods | S settings | I instruments | E engine | H help | Q quit",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_RESIZABLE);
+    auto* window=SDL_CreateWindow("Catputer | SPACE play | R random | M moods | S settings | I instruments | E engine | H help | Q quit",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_RESIZABLE);
     if(!window) throw std::runtime_error(SDL_GetError());
     auto* renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
     if(!renderer) renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
@@ -328,11 +332,15 @@ int interactive(const Options& o) {
         if(!o.engineExplicit) cfg.soundEngine=static_cast<SoundEngine>(controller.saved.settings.engine);
         if(!o.bpmExplicit) cfg.bpm=controller.saved.settings.bpm;
         if(!o.meterExplicit) cfg.meter=controller.saved.settings.meter;
-        if(!o.keysExplicit) cfg.keysTone=controller.saved.settings.keysTone;
-        if(!o.leadExplicit) cfg.leadTone=controller.saved.settings.leadTone;
-        if(!o.bassExplicit) cfg.bassTone=controller.saved.settings.bassTone;
+        auto defaults=controller.initialConfig();
+        defaults.mood=cfg.mood;
+        if(controller.saved.settings.autoInstruments) applyMoodInstruments(defaults);
+        if(!o.keysExplicit) cfg.keysTone=defaults.keysTone;
+        if(!o.leadExplicit) cfg.leadTone=defaults.leadTone;
+        if(!o.bassExplicit) cfg.bassTone=defaults.bassTone;
         cfg.texture=controller.saved.settings.texture;
     }
+    if(o.keysExplicit || o.leadExplicit || o.bassExplicit) controller.saved.settings.autoInstruments=false;
     controller.saved.settings.mood=static_cast<std::uint8_t>(cfg.mood);
     controller.saved.settings.engine=static_cast<std::uint8_t>(cfg.soundEngine);
     controller.saved.settings.texture=cfg.texture;
@@ -361,7 +369,7 @@ int interactive(const Options& o) {
                 const bool wasDimmed=controller.view.dimmed;
                 if(key==SDLK_RETURN) key='\n';else if(key==SDLK_ESCAPE) key=27;else if(key==SDLK_BACKSPACE) key=127;
                 else if(key==SDLK_UP) key=';';else if(key==SDLK_DOWN) key='.';else if(key==SDLK_LEFT) key=',';else if(key==SDLK_RIGHT) key='/';
-                action(engine,controller.key(key));
+                applyAction(engine,controller.key(key));
                 if(wasDimmed) wakeKey=event.key.keysym.sym;
             }
         }

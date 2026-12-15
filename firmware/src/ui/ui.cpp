@@ -538,7 +538,7 @@ void drawFooter(Frame& frame, const View& view) {
         drawText(frame, 4, 127, "SPACE PLAY   -/= VOL   H HELP", Cream, 232);
     } else {
         drawText(frame, 4, 118, "SPACE PLAY   -/= VOL   M MOOD", Cream, 232);
-        drawText(frame, 4, 127, "N NEXT S SET I SOUND V CLEAN H HELP", Cream, 232);
+        drawText(frame, 4, 127, "R RANDOM N NEXT S SET I SOUND H HELP", Cream, 232);
     }
 }
 
@@ -587,11 +587,11 @@ void drawHelp(Frame& frame, const View& view) {
         "SPACE PLAY/PAUSE", "- = VOLUME", "N NEXT SESSION", "M MOODS",
         "F FAVORITE", "L FAVORITES", "V CLEAN VIEW", "S SETTINGS",
         "I INSTRUMENTS", "E SYNTH/HYBRID", "H HELP", "ENTER SELECT",
-        "ESC BACK", "; . UP/DOWN", ", / ADJUST", "",
+        "ESC BACK", "; . UP/DOWN", ", / ADJUST", "R RANDOM PLAY",
     };
     for (int i = 0; i < 16; ++i) {
         const int x = (i & 1) == 0 ? 20 : 128;
-        const int y = 34 + (i / 2) * 11;
+        const int y = 35 + (i / 2) * 10;
         drawText(frame, x, y, lines[i], (i == 0 || i == 8) ? Gold : Cream, 101);
     }
     (void)view;

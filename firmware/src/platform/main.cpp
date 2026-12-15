@@ -82,15 +82,7 @@ void audioTask(void*) {
     for(;;) {
         Action command;
         while(xQueueReceive(commands,&command,0)==pdTRUE) {
-            switch(command.kind) {
-                case ActionKind::Config:
-                    engine.requestConfig(command.config);
-                    if(command.restartSession) engine.requestNext(command.config.seed);
-                    break;
-                case ActionKind::Pause:engine.pause(command.paused);break;
-                case ActionKind::Next:engine.requestNext();break;
-                case ActionKind::None:break;
-            }
+            applyAction(engine, command);
         }
         gain.setVolume(outputVolume.load(std::memory_order_relaxed));
         gain.setSleepGain(outputSleepGain.load(std::memory_order_relaxed));

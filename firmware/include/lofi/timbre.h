@@ -38,9 +38,11 @@ bool validBassTone(BassTone tone) noexcept;
 float phaseSine(std::uint32_t phase) noexcept;
 
 // These are intentionally compact synthetic profiles, not acoustic models.
-// age is the number of rendered frames since note-on. Both functions are pure,
-// allocation-free and bounded to [-1, 1].
+// Age counts frames since note-on. Negative touch selects the schema 6 profile.
+// Expressive profiles use normalized velocity and a per-note variation seed.
 float renderTone(Tone tone, std::uint32_t phase, std::uint32_t age) noexcept;
+float renderExpressiveTone(Tone tone, std::uint32_t phase, std::uint32_t age,
+                 float touch, std::uint32_t variation) noexcept;
 float renderBassTone(BassTone tone, std::uint32_t phase, std::uint32_t age) noexcept;
 
 ToneEnvelope toneEnvelope(Tone tone, bool lead = false) noexcept;

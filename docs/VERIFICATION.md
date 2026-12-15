@@ -1,10 +1,20 @@
 # Implementation and verification
 
-This is the development candidate for the accepted plan, version **0.1.14-dev**. Version 0.1.12 was the first build prepared for a public catalog; the status is unchanged. It keeps both sound candidates available for listening and physical testing. The production engine has not been selected.
+## Musical phrasing and random play · 0.1.15-dev
+
+Host checks on 2026-12-15 used the shared C++ engine. Both Synth and Hybrid remain available. The original Cardputer remains untested.
+
+On the same day, one Cardputer ADV was updated over USB from 0.1.14-dev. The active application partition was identified from its partition table, OTA records and Catputer build marker. All 778,896 application bytes matched the local 0.1.15-dev BIN on readback, and the sampled adjacent bytes were unchanged. The boot log showed a flash boot and an I²S driver uninstall warning. Audio playback and the new controls still need a hardware check.
+
+- All 10 native suites passed, including the previous schema-6 PCM and score baselines, a 120-second schema-7 Hybrid baseline, rapid random changes, a shuffle across a bar edge, playback from pause, immediate favorite capture and format-5 migration. The SDL preview ran with dummy audio and video. The desktop help and instrument menus were inspected.
+- For seeds 1–16 in each mood, the first 28 bars now contain 3 or 4 full bars without lead attacks. Median lead count fell from 112 to 90. Across the 64 sessions, the median of the longest gap from a lead note's gate end to the next onset rose from 1.23 s to 3.13 s. Sustaining tails and the accompaniment can still sound during those gaps. Changing schema can also change the meter and tempo for a given seed.
+- The 216-case host matrix (`tools/verify_music.py --seconds 30`) covered 207,360,000 frames at 300% output. It found zero clipped samples, dropped notes or score-rule violations. Synth and Hybrid produced matching scores. The limiter can engage and voices can be reassigned while tails decay.
+- In eight 144-second renders, both engines agreed on scores for Cozy (0xCA7CAFE), Rainy (0x20261215), Night (0xBADCAFE) and Sunny (0x51A7). WebAssembly PCM matched all four native Synth renders byte for byte.
+- PlatformIO produced a 778,896-byte application with 531,824 bytes remaining under the compact limit. Static RAM was 94,560 bytes. Device render deadlines, actual switching latency, SD migration on hardware and headphone output remain unmeasured.
 
 ## M5Unified 0.2.20: sample pair order · 0.1.14-dev
 
-This version changes only the library pins: M5Unified goes from 0.2.17 to 0.2.20, and M5GFX goes from 0.2.22 to 0.2.27, which M5Unified 0.2.20 requires. The music engine, the score and the app's audio code are unchanged. **Nobody has listened to it on hardware yet.** The owner plans to compare 0.1.13-dev and 0.1.14-dev through headphones on the ADV.
+This version changes only the library pins: M5Unified goes from 0.2.17 to 0.2.20, and M5GFX goes from 0.2.22 to 0.2.27, which M5Unified 0.2.20 requires. The music engine, the score and the app's audio code are unchanged. The owner subsequently reported hearing no high whine so far on the ADV with 0.1.14-dev. Independent confirmation is pending in [issue #7](https://github.com/m0rg0t/catputer/issues/7).
 
 **Why.** [Issue #7](https://github.com/m0rg0t/catputer/issues/7) reports a high-pitched sound that follows the melody and bass notes through the 3.5 mm jack. M5Unified 0.2.17 packs two 16-bit samples into each 32-bit I²S word with the earlier sample in the upper half. The ESP32-S3's I²S peripheral sends the lower half first, so each pair of samples is reversed on the wire. Upstream fixed this in [commit `1fd73f3e`](https://github.com/m5stack/M5Unified/commit/1fd73f3e) (M5Unified issue #303), first released in 0.2.20. Reversing pairs adds a mirror of the signal around fs/2. At the app's 32 kHz, each note at *f* gets a tone at 16 kHz − *f*. A host calculation with pure tones put it at −33 dB for 110 Hz (mirror at 15.9 kHz), −21 dB for 440 Hz (15.6 kHz) and −15 dB for 880 Hz (15.1 kHz), relative to the note. Native renders and the web player never go through this code, which is consistent with the clean desktop clips in the issue review. The built-in speaker reproduces little near 15 kHz, while headphones do. The original Cardputer uses the same code, so the fix applies there too. Whether this is the sound in issue #7, or the unidentified artifacts reported for 0.1.12-dev, still needs a listening or recording comparison.
 
@@ -19,7 +29,7 @@ This version changes only the library pins: M5Unified goes from 0.2.17 to 0.2.20
 | Native suites | 9 of 9 CTest suites pass; 61 Python tests pass |
 | Firmware build | 776,160 bytes against the 1,310,720-byte compact application profile. Static RAM 94,544 bytes |
 
-Not checked: listening or a jack recording on the ADV, display colors and keyboard on the new pins, render timing, and anything on the original Cardputer.
+Outstanding checks include a jack recording on the ADV, display colors and keyboard on the new pins, render timing, and anything on the original Cardputer.
 
 ## Original Cardputer · built blind, untested
 

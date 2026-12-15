@@ -7,7 +7,7 @@ An offline, endless lofi radio for **M5Stack Cardputer ADV**. The ESP32-S3 compo
 ![Sunny room, rendered on desktop](docs/media/scene-day.gif)
 ![Night room, rendered on desktop](docs/media/scene.gif)
 
-**Version 0.1.14-dev · development candidate.** The native preview and firmware share the music engine and 240 × 135 drawing code. This update moves to M5Unified 0.2.20, which fixes the order of sample pairs sent over I²S on the ESP32-S3. The old order mirrored every note to a quiet tone near 16 kHz, which was a likely cause of the high whine through the headphone jack reported in [issue #7](https://github.com/m0rg0t/catputer/issues/7). Nobody has listened to the fix on hardware yet ([details](docs/VERIFICATION.md#m5unified-0220-sample-pair-order--0114-dev)). Version 0.1.12-dev added a small plate reverb and slow, irregular tape drift. The notes are unchanged: schema-6 favorites replay the same tune, in a roomier sound. Version 0.1.11-dev rewrote the melody into repeating eight-bar phrases with ninth chords, a lazier groove and tape-style saturation. On 2026-11-11 the user ran the 0.1.12-dev build on a Cardputer ADV from the standalone full image and reported that the sound is pleasant overall, with artifacts that were already there before the reverb. That is one listening report: render timing, display and long sessions are not measured, and the M5Apps package of this version was not installed. This is an independent project, inspired by the atmosphere of cozy study radio.
+**Version 0.1.15-dev · development candidate.** Press **R** to play a new arrangement with a fresh seed, or let each mood choose its instruments. The lead now leaves room for the chords and returns to the opening hook after the breakdown. The shared engine and 240 × 135 renderer run in the desktop preview and firmware. [Verification notes](docs/VERIFICATION.md) cover the host checks and earlier ADV reports. This build still needs a hardware listen. The project is independent and inspired by the atmosphere of cozy study radio.
 
 ## What works in this implementation
 
@@ -46,7 +46,8 @@ For persistent desktop favorites, add `--state build/local-state.bin`. Explicit 
 | --- | --- |
 | Space | Play/pause |
 | `-` / `=` | Volume 0–300%, in 5% steps |
-| `M` / `N` | Mood menu / next session |
+| `M` / `N` | Mood menu / next seed with the same settings at the next bar |
+| `R` | Play a random mood, ensemble, engine, meter and new seed with a short fade |
 | `F` / `L` | Toggle favorite / favorite list |
 | `V` / `S` / `H` | Clean scene / settings / help |
 | `E` | Switch synth/hybrid at the next bar |
@@ -56,11 +57,22 @@ For persistent desktop favorites, add `--state build/local-state.bin`. Explicit 
 | Backspace | Remove selected favorite |
 | Arrow keys / `Q` | Desktop menu movement / quit |
 
+**R** starts playing even from pause. It picks two different chord and melody sounds, a bass, Synth or Hybrid, and one of 4/4, 3/4 or 6/8. Tempo switches to AUTO for the new mood. Volume, texture, display preferences and an active sleep timer stay unchanged. Press **F** to keep the result or **N** for another seed with this setup.
+
+**I → INSTRUMENTS** switches between AUTO and MANUAL. Fresh settings use AUTO. Editing a tone, pressing R or recalling a favorite selects MANUAL. Existing SD settings migrate as MANUAL to keep your sounds. Meter stays independent.
+
+| Mood | Chords | Melody | Bass |
+| --- | --- | --- | --- |
+| Cozy | Electric piano | Vibraphone | Round |
+| Rainy | Felt piano | Nylon guitar | Upright |
+| Night | Warm pad | Soft flute | Sub |
+| Sunny | Electric piano | Nylon guitar | Upright |
+
 A favorite reproduces a session from its beginning with the same generation schema, parameters and bank. It does not restore the current playback position.
 
 Open **M** to choose Cozy, Rainy, Night or Sunny. The scene follows the mood when its music takes effect at a bar boundary. Sunny uses major progressions and an AUTO tempo of 84–92 BPM; manual tempo remains available.
 
-Open **S → BPM** to set tempo. Use `,` / `/` to adjust by 1 BPM, and Enter to switch between AUTO and manual tempo. AUTO follows the seed and mood; manual tempo stays selected across new sessions. Tempo changes take effect at the next bar while the current tune continues.
+Open **S → BPM** to set tempo. Use `,` / `/` to adjust by 1 BPM, and Enter to switch between AUTO and manual tempo. AUTO follows the seed and mood; manual tempo stays selected across ordinary session changes until you press R or choose a different tempo. Tempo changes take effect at the next bar while the current tune continues.
 
 The 0–100% range and default 35% level keep their previous behavior. Above 100%, the output control now supplies progressively stronger gain: at 300%, it applies 12× core gain (6× the nominal 100% pre-gain), with a peak envelope that limits sharp transients instead of flattening the whole waveform. The percentage is an output-control scale, not an acoustic loudness multiplier. Volume changes and transitions between limiter paths ramp over 10 ms. The native player and device share this stage; the sleep fade still runs afterward.
 
@@ -70,7 +82,7 @@ Open **S → SLEEP** to cycle Off / 30 / 60 / 90 minutes. The final 30 seconds f
 
 Open **S → AUTO DIM** for Off / 30 / 60 / 120 seconds. The default is 60 seconds, then the backlight dims to at most 10%. The first keypress only wakes the screen; press again to perform its action. The auto-dim preference is saved with SD settings.
 
-Version 0.1.12 keeps generation schema 6 (`lofi6-` favorite codes): a favorite saved by 0.1.11-dev replays the same notes, now with the reverb and drift of this version. Schema 6 arrived in 0.1.11-dev and composes a different tune from the same seed, so favorites saved by 0.1.8-dev to 0.1.10-dev no longer replay. Save format 5 keeps its 192-byte layout; valid formats 1–4 migrate. Schema-1 to schema-5 favorites stay visible as `OLD` and removable, with replay requiring their earlier firmware. Keep an earlier state backup before downgrading: older firmware cannot read format 5.
+New sessions use generation schema 7 (`lofi7-`). Schema-6 favorites from 0.1.11-dev through 0.1.14-dev still play through the previous composer and sound profiles. Schemas 1–5 remain visible as `OLD` and removable. Save format 6 reads valid formats 1–5 and stays at 192 bytes. Back up `/LOFI/state.bin` before upgrading if you plan to downgrade. Older versions cannot read format 6.
 
 ## Compare the sound engines
 

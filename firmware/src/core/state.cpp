@@ -12,6 +12,7 @@ constexpr std::uint8_t kLegacyMaxMusicSchema = 3;
 constexpr std::uint8_t kFormat3MaxMusicSchema = 4;
 // Formats 4 and 5 share a layout, but format 4 was last written by schema 5.
 constexpr std::uint8_t kFormat4MaxMusicSchema = 5;
+constexpr std::uint8_t kManualInstruments = 0x80;
 
 void put32(std::uint8_t* out, std::uint32_t value) {
     for (unsigned i = 0; i < 4; ++i) {
@@ -180,7 +181,7 @@ bool encodeState(const SavedState& state, std::array<std::uint8_t, kStateBytes>&
         }
     }
 
-    // Format 5 retains every legacy 16-byte favorite record exactly. The
+    // Format 6 retains every legacy 16-byte favorite record exactly. The
     // trailing area adds one BPM byte and four typed bytes per favorite, then
     // four global typed bytes:
     //   144..151 favorite BPM, 152..183 favorite meter/tones,
@@ -195,7 +196,7 @@ bool encodeState(const SavedState& state, std::array<std::uint8_t, kStateBytes>&
     output[8] = static_cast<std::uint8_t>(settings.volume & 0xffu);
     output[9] = settings.brightness;
     output[10] = settings.texture;
-    output[11] = settings.motion;
+    output[11] = settings.motion | (settings.autoInstruments ? 0 : kManualInstruments);
     output[12] = settings.engine;
     output[13] = settings.mood;
     output[14] = state.count;
@@ -230,12 +231,14 @@ bool decodeState(const std::uint8_t* data, std::size_t size, SavedState& destina
     decoded.settings.volume = data[8];
     decoded.settings.brightness = data[9];
     decoded.settings.texture = data[10];
-    decoded.settings.motion = data[11];
+    // Historical settings always represent a manual selection.
+    decoded.settings.autoInstruments = format >= 6 && !(data[11] & kManualInstruments);
+    decoded.settings.motion = format >= 6 ? data[11] & ~kManualInstruments : data[11];
     decoded.settings.engine = data[12];
     decoded.settings.mood = data[13];
     // Sunny did not exist in formats 1..4. Do not reinterpret corrupt old
     // bytes as a newly valid mood after adding it to the current enum.
-    if(format < kStateFormatCurrent && decoded.settings.mood >= 3) return false;
+    if(format < kStateFormatSunny && decoded.settings.mood >= 3) return false;
     decoded.count = data[14];
     if (decoded.count > kMaxFavorites) {
         return false;
@@ -319,7 +322,8 @@ bool decodeState(const std::uint8_t* data, std::size_t size, SavedState& destina
                  favorite.schema > kFormat3MaxMusicSchema) ||
                 (format == kStateFormatAutoDim &&
                  favorite.schema > kFormat4MaxMusicSchema) ||
-                (format < kStateFormatCurrent && favorite.mood >= 3) ||
+                (format == kStateFormatSunny && favorite.schema > 6) ||
+                (format < kStateFormatSunny && favorite.mood >= 3) ||
                 hasDuplicateFavorite(decoded, i)) {
                 return false;
             }

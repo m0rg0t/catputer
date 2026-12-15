@@ -4,13 +4,15 @@
 #include "lofi/ui.h"
 
 namespace lofi {
-enum class ActionKind : std::uint8_t { None, Config, Pause, Next };
+enum class ActionKind : std::uint8_t { None, Config, Pause, Next, Shuffle };
 struct Action {
     ActionKind kind=ActionKind::None;
     Config config{};
     bool paused=false;
     bool restartSession=false; // Explicit favorite replay, even at the same seed.
 };
+// Called by the audio owner after copying an action from the control thread.
+void applyAction(Engine& engine, const Action& action);
 class Controller {
 public:
     SavedState saved{};
@@ -30,6 +32,9 @@ public:
     std::uint8_t effectiveBrightness() const;
 private:
     std::uint64_t initialSeed_;
+    std::uint64_t shuffleCounter_=0;
+    bool shufflePending_=false;
+    Action shuffle();
     Snapshot snapshot_{};
     Config requestedConfig_{};
     bool configRequested_=false, pauseRequested_=false, desiredPaused_=false;

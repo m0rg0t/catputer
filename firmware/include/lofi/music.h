@@ -9,7 +9,8 @@ namespace lofi {
 
 constexpr std::uint32_t kMusicSampleRate = 32000;
 constexpr std::uint8_t kMusicVoiceCapacity = 12;
-constexpr std::uint32_t kMusicSchemaVersion = 6;
+constexpr std::uint32_t kMusicSchemaVersion = 7;
+constexpr std::uint8_t kFirstPlayableSchema = 6;
 constexpr std::uint16_t kMusicMinBpm = 40;
 constexpr std::uint16_t kMusicMaxBpm = 180;
 constexpr std::size_t kMusicInstrumentCount = 7;
@@ -72,7 +73,12 @@ struct Config {
     Tone keysTone = Tone::ElectricPiano;
     Tone leadTone = Tone::Vibraphone;
     BassTone bassTone = BassTone::Round;
+    std::uint8_t schema = kMusicSchemaVersion;
 };
+
+// Resolve mood defaults before rendering. Favorites always keep concrete tones.
+void applyMoodInstruments(Config& config) noexcept;
+Config shuffledConfig(Config base, std::uint64_t entropy) noexcept;
 
 struct Snapshot {
     Config config{};
@@ -178,7 +184,8 @@ public:
 
     // Requests use a bounded, coalescing mailbox and take effect at the next
     // bar edge. The audio task should remain the Engine's sole owner.
-    bool requestConfig(const Config& config) noexcept;
+    // playNow resumes and uses a short fade instead of waiting for a bar.
+    bool requestConfig(const Config& config, bool playNow = false) noexcept;
     void requestNext() noexcept;
     void requestNext(std::uint64_t seed) noexcept;
 
@@ -198,7 +205,7 @@ public:
     ScoreBar scoreBar() const noexcept;
 
     // Stable, allocation-free favorite representation:
-    // lofi6-<seed>-<mood>-<engine>-<volume>-<texture>-<bpm>-<meter>-<keys>-<lead>-<bass>
+    // lofi7-<seed>-<mood>-<engine>-<volume>-<texture>-<bpm>-<meter>-<keys>-<lead>-<bass>
     static constexpr std::size_t kFavoriteCodeCapacity = 80;
     std::size_t writeFavoriteCode(char* output, std::size_t capacity) const noexcept;
     static bool parseFavoriteCode(const char* text, Config& output) noexcept;
