@@ -10,7 +10,8 @@ import build_site
 
 class SiteBoundaries(unittest.TestCase):
     def test_sunny_favorite_requires_current_schema(self):
-        for schema, mood, valid in ((6, 3, True), (5, 3, True), (4, 3, False), (6, 4, False), (4, 2, True), (7, 2, False)):
+        for schema, mood, valid in ((7, 3, True), (6, 3, True), (5, 3, True), (4, 3, False),
+                                    (7, 4, False), (6, 4, False), (4, 2, True), (8, 2, False)):
             code=f'lofi{schema}-000000000ca7cafe-{mood}-1-78-18-0-0-0-3-0'
             self.assertEqual(build_site.parse_favorite_seed({'favorite_code':code}),
                              '000000000CA7CAFE' if valid else None)
@@ -65,13 +66,14 @@ class SiteBoundaries(unittest.TestCase):
             root=Path(directory);audio=root/'build/audio';audio.mkdir(parents=True)
             (root/'VERSION').write_text('0.1.2-dev\n')
             header=root/'firmware/include/lofi/music.h';header.parent.mkdir(parents=True)
-            header.write_text('constexpr std::uint32_t kMusicSchemaVersion = 3;\nconstexpr std::uint8_t kMusicVoiceCapacity = 12;\n')
+            header.write_bytes((build_site.ROOT / 'firmware/include/lofi/music.h').read_bytes())
+            schema = build_site.music_profile(root)['generation_schema']
             output_patch=patch.object(build_site,'OUTPUT_ROOT',root/'build/site')
             output_patch.start();self.addCleanup(output_patch.stop)
             def metadata(engine):
                 return {'version':'0.1.2-dev','mood':'Night','engine':engine.title(),
-                        'favorite_code':f'lofi3-000000000ca7cafe-2-{0 if engine=="synth" else 1}-78-18',
-                        'generation_schema':3,'score_hash':'abc123','frames':2880000,'sample_rate':32000,
+                        'favorite_code':f'lofi{schema}-000000000ca7cafe-2-{0 if engine=="synth" else 1}-78-18-0-0-4-5-2',
+                        'generation_schema':schema,'score_hash':'abc123','frames':2880000,'sample_rate':32000,
                         'mp3_sha256':hashlib.sha256(b'original audio').hexdigest()}
             for engine in ('synth','hybrid'):
                 (audio/f'night-{engine}.mp3').write_bytes(b'original audio')
