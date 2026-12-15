@@ -62,11 +62,18 @@ float phaseSine(std::uint32_t phase) noexcept {
 }
 
 float renderTone(Tone tone, std::uint32_t phase, std::uint32_t age) noexcept {
+    return renderExpressiveTone(tone, phase, age, -1.0f, 0u);
+}
+
+float renderExpressiveTone(Tone tone, std::uint32_t phase, std::uint32_t age,
+                 float touch, std::uint32_t variation) noexcept {
     const float fundamental = phaseSine(phase);
     switch (tone) {
     case Tone::ElectricPiano: {
         const float brightness = ageFalloff(age, 0.00009f);
-        return fundamental * 0.70f +
+        const float tine = touch < 0 ? 0.0f :
+            phaseSine(phase * 5u) * (0.38f * touch * touch) * ageFalloff(age, 0.0012f);
+        return tine + fundamental * 0.70f +
                (phaseSine(phase * 2u) * 0.20f +
                 phaseSine(phase * 3u) * 0.10f) * brightness;
     }
@@ -78,14 +85,18 @@ float renderTone(Tone tone, std::uint32_t phase, std::uint32_t age) noexcept {
     }
     case Tone::NylonGuitar: {
         const float pluck = ageFalloff(age, 0.00045f);
-        return fundamental * 0.64f +
+        const float body = touch < 0 ? 0.0f : ageFalloff(age, 0.00025f) *
+            (0.17f * phaseSine(phase * 2u) + 0.10f * phaseSine(phase * 3u));
+        return body + fundamental * 0.64f +
                (phaseSine(phase * 2u) * 0.19f +
                 phaseSine(phase * 3u) * 0.11f +
                 phaseSine(phase * 4u) * 0.06f) * pluck;
     }
     case Tone::Vibraphone: {
         constexpr std::uint32_t kTremoloIncrement = 697932u; // 5.2 Hz at 32 kHz.
-        const float tremolo = 0.82f + phaseSine(age * kTremoloIncrement) * 0.12f;
+        const auto rate = touch < 0 ? kTremoloIncrement :
+            kTremoloIncrement - 32768u + (variation & 65535u);
+        const float tremolo = 0.82f + phaseSine(age * rate) * 0.12f;
         const float bar = ageFalloff(age, 0.00012f);
         return fundamental * tremolo + phaseSine(phase * 4u) * 0.06f * bar;
     }
@@ -97,7 +108,10 @@ float renderTone(Tone tone, std::uint32_t phase, std::uint32_t age) noexcept {
     }
     case Tone::SoftFlute: {
         constexpr std::uint32_t kVibratoIncrement = 671089u; // 5 Hz at 32 kHz.
-        const float vibrato = phaseSine(age * kVibratoIncrement);
+        // Hold the attack steady for 80 ms and ease into vibrato over 120 ms.
+        const float depth = touch < 0 || age >= 6400u ? 1.0f :
+            age <= 2560u ? 0.0f : static_cast<float>(age - 2560u) / 3840.0f;
+        const float vibrato = phaseSine(age * kVibratoIncrement) * depth;
         const auto bend = static_cast<std::int32_t>(vibrato * 90000000.0f);
         const float carrier = phaseSine(phase + static_cast<std::uint32_t>(bend));
         return carrier * 0.89f + phaseSine(phase * 2u) * 0.08f +

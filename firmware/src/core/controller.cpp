@@ -58,6 +58,19 @@ std::uint16_t adjustedBpm(const Snapshot& snapshot, std::uint16_t configured, in
 
 } // namespace
 
+void applyAction(Engine& engine, const Action& a) {
+    switch(a.kind) {
+        case ActionKind::Config:
+            engine.requestConfig(a.config);
+            if(a.restartSession) engine.requestNext(a.config.seed);
+            break;
+        case ActionKind::Shuffle:engine.requestConfig(a.config,true);break;
+        case ActionKind::Pause:engine.pause(a.paused);break;
+        case ActionKind::Next:engine.requestNext();break;
+        case ActionKind::None:break;
+    }
+}
+
 Controller::Controller(std::uint64_t seed):initialSeed_(seed) { snapshot_.config=initialConfig(); populateView(); }
 Config Controller::initialConfig() const {
     Config c;
@@ -70,6 +83,7 @@ Config Controller::initialConfig() const {
     c.keysTone = saved.settings.keysTone;
     c.leadTone = saved.settings.leadTone;
     c.bassTone = saved.settings.bassTone;
+    if (saved.settings.autoInstruments) applyMoodInstruments(c);
     // Config::volume remains the engine's normalized session parameter. The
     // 0..300 master gain is carried by Settings and applied by the platform.
     c.volume = 78;
@@ -80,8 +94,9 @@ void Controller::setSnapshot(const Snapshot& s) {
     const bool applied=a.seed==b.seed && a.mood==b.mood && a.soundEngine==b.soundEngine &&
                        a.bpm==b.bpm && a.texture==b.texture && a.meter==b.meter &&
                        a.keysTone==b.keysTone && a.leadTone==b.leadTone &&
-                       a.bassTone==b.bassTone;
+                       a.bassTone==b.bassTone && a.schema==b.schema;
     if(!s.changePending && (snapshot_.changePending || applied)) configRequested_=false;
+    if(!configRequested_) shufflePending_=false;
     if(s.paused==desiredPaused_) pauseRequested_=false;
     if(sleepExpired_ && s.paused) sleepPausePending_=false;
     snapshot_=s;
@@ -121,14 +136,16 @@ void Controller::storageResult(bool success) {
     else { dirty=true; notice("SAVE FAILED - KEPT IN MEMORY",5000); }
 }
 Favorite Controller::currentFavorite() const {
-    const auto& c=snapshot_.config;
+    // F immediately after R should capture the new session even while the
+    // last block of the previous one is fading out.
+    const auto& c=shufflePending_?requestedConfig_:snapshot_.config;
     Favorite favorite;
     favorite.seed = c.seed;
     favorite.bankFingerprint = c.soundEngine==SoundEngine::Hybrid?fingerprint(builtinSampleBankId()):0u;
     favorite.mood = static_cast<std::uint8_t>(c.mood);
     favorite.engine = static_cast<std::uint8_t>(c.soundEngine);
     favorite.texture = c.texture;
-    favorite.schema = kSessionSchema;
+    favorite.schema = c.schema;
     favorite.bpm = c.bpm;
     favorite.meter = c.meter;
     favorite.keysTone = c.keysTone;
@@ -194,7 +211,7 @@ void Controller::populateView() {
         view.itemCount=saved.count;
         for(unsigned i=0;i<saved.count;++i) {
             const auto& favorite=saved.favorites[i];
-            const bool old=favorite.schema!=kSessionSchema;
+            const bool old=favorite.schema<kFirstPlayableSchema;
             if(favorite.bpm==0) {
                 std::snprintf(view.items[i],32,"%016llX %c %s",
                               static_cast<unsigned long long>(favorite.seed),favorite.engine?'H':'S',
@@ -228,10 +245,12 @@ void Controller::populateView() {
         std::snprintf(view.items[9],32,"RESET SETTINGS");
     } else if(view.screen==Screen::Instruments) {
         const auto& settings = saved.settings;
-        view.itemCount=4;
-        std::snprintf(view.items[0],32,"CHORDS %s",toneName(settings.keysTone));
-        std::snprintf(view.items[1],32,"MELODY %s",toneName(settings.leadTone));
-        std::snprintf(view.items[2],32,"BASS %s",bassToneName(settings.bassTone));
+        const auto tones = initialConfig();
+        view.itemCount=5;
+        std::snprintf(view.items[0],32,"CHORDS %s",toneName(tones.keysTone));
+        std::snprintf(view.items[1],32,"MELODY %s",toneName(tones.leadTone));
+        std::snprintf(view.items[2],32,"BASS %s",bassToneName(tones.bassTone));
+        std::snprintf(view.items[4],32,"INSTRUMENTS %s",settings.autoInstruments?"AUTO":"MANUAL");
         if(settings.meter == MusicMeter::Auto) {
             std::snprintf(view.items[3],32,"METER AUTO %u/%u",
                           static_cast<unsigned>(view.meterNumerator),
@@ -252,18 +271,44 @@ void Controller::populateView() {
     view.selection=std::max(0,std::min(view.selection,std::max(0,view.itemCount-1)));
 }
 Action Controller::changedConfig() {
-    Config c=configRequested_?requestedConfig_:snapshot_.config;
-    c.mood=static_cast<Mood>(saved.settings.mood);
-    c.soundEngine=static_cast<SoundEngine>(saved.settings.engine);
-    c.bpm=saved.settings.bpm;
-    c.texture=saved.settings.texture;
-    c.meter=saved.settings.meter;
-    c.keysTone=saved.settings.keysTone;
-    c.leadTone=saved.settings.leadTone;
-    c.bassTone=saved.settings.bassTone;
+    const auto& base = configRequested_ ? requestedConfig_ : snapshot_.config;
+    Config c = initialConfig();
+    c.seed = base.seed;
+    c.schema = base.schema;
+    c.volume = base.volume;
     requestedConfig_=c;configRequested_=true;
     dirty=true; notice("CHANGE AT NEXT BAR"); return {ActionKind::Config,c,false};
 }
+Action Controller::shuffle() {
+    const auto& base = configRequested_ ? requestedConfig_ : snapshot_.config;
+    // The firmware starts from a hardware-random seed. Include the input time
+    // and a counter so rapid presses never depend on the display or audio RNG.
+    const auto c = shuffledConfig(base, base.seed ^ view.timeMs ^
+        (++shuffleCounter_ * UINT64_C(0x9e3779b97f4a7c15)));
+    auto& settings = saved.settings;
+    settings.mood = static_cast<std::uint8_t>(c.mood);
+    settings.engine = static_cast<std::uint8_t>(c.soundEngine);
+    settings.bpm = c.bpm;
+    settings.meter = c.meter;
+    settings.keysTone = c.keysTone;
+    settings.leadTone = c.leadTone;
+    settings.bassTone = c.bassTone;
+    settings.autoInstruments = false;
+    requestedConfig_ = c;
+    configRequested_ = shufflePending_ = dirty = true;
+    desiredPaused_ = false;
+    pauseRequested_ = true;
+    if (sleepExpired_) cancelSleepTimer();
+    view.screen = Screen::Radio;
+    view.selection = 0;
+    char text[36];
+    std::snprintf(text, sizeof(text), "RANDOM %s %s %s", moodName(c.mood),
+                  meterName(c.meter), toneName(c.leadTone));
+    notice(text);
+    populateView();
+    return {ActionKind::Shuffle, c, false};
+}
+
 Action Controller::key(int ch) {
     lastInput_=view.timeMs;
     if(dimmed_) {
@@ -294,6 +339,7 @@ Action Controller::key(int ch) {
     if(ch=='l') { view.screen=Screen::Favorites; view.selection=0; populateView(); return {}; }
     if(ch=='i') { view.screen=Screen::Instruments; view.selection=0; populateView(); return {}; }
     if(ch=='v') { manualClean_=!manualClean_; view.screen=Screen::Radio; return {}; }
+    if(ch=='r') return shuffle();
     if(ch=='n') { notice("NEXT SESSION AT NEXT BAR"); return {ActionKind::Next,{},false}; }
     if(ch=='e') { saved.settings.engine^=1; return changedConfig(); }
     if(ch=='f') {
@@ -318,7 +364,15 @@ Action Controller::key(int ch) {
             value=(value+delta)%count;
             return value<0?value+count:value;
         };
+        if(view.selection < 3 && saved.settings.autoInstruments) {
+            const auto tones = initialConfig();
+            saved.settings.keysTone = tones.keysTone;
+            saved.settings.leadTone = tones.leadTone;
+            saved.settings.bassTone = tones.bassTone;
+            saved.settings.autoInstruments = false;
+        }
         switch(view.selection) {
+            case 4: saved.settings.autoInstruments = !saved.settings.autoInstruments; break;
             case 0: saved.settings.keysTone=static_cast<Tone>(cycle(
                 static_cast<int>(saved.settings.keysTone),6,direction)); break;
             case 1: saved.settings.leadTone=static_cast<Tone>(cycle(
@@ -376,10 +430,12 @@ Action Controller::key(int ch) {
     }
     if(ch=='\n' && view.screen==Screen::Favorites && saved.count) {
         const auto& f=saved.favorites[view.selection];
-        if(f.schema!=kSessionSchema) { notice("OLD FAVORITE - USE EARLIER VERSION",4000); return {}; }
+        if(f.schema<kFirstPlayableSchema) { notice("OLD FAVORITE - USE EARLIER VERSION",4000); return {}; }
         if(f.engine && f.bankFingerprint!=fingerprint(builtinSampleBankId())) { notice("FAVORITE BANK DOES NOT MATCH",4000); return {}; }
-        Config c; c.seed=f.seed; c.mood=static_cast<Mood>(f.mood); c.soundEngine=static_cast<SoundEngine>(f.engine); c.bpm=f.bpm; c.texture=f.texture; c.volume=78;
+        shufflePending_=false;
+        Config c; c.schema=f.schema; c.seed=f.seed; c.mood=static_cast<Mood>(f.mood); c.soundEngine=static_cast<SoundEngine>(f.engine); c.bpm=f.bpm; c.texture=f.texture; c.volume=78;
         c.meter=f.meter; c.keysTone=f.keysTone; c.leadTone=f.leadTone; c.bassTone=f.bassTone;
+        saved.settings.autoInstruments=false;
         saved.settings.mood=f.mood; saved.settings.engine=f.engine; saved.settings.bpm=f.bpm; saved.settings.texture=f.texture;
         saved.settings.meter=f.meter; saved.settings.keysTone=f.keysTone; saved.settings.leadTone=f.leadTone; saved.settings.bassTone=f.bassTone;
         requestedConfig_=c;configRequested_=true;

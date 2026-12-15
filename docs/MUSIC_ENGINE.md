@@ -73,6 +73,15 @@ The 0.1.8-dev phrasing rules remain in place. Answering bars now leave a full be
 
 While the lead envelope is active, only the chord bed eases down toward 88% gain, with approximately 20 ms attack and 120 ms release time constants. Bass and drums keep their level. This is separate from the existing subtle kick-triggered attenuation. It adds fixed scalar state, with no new voices or sample buffers. This revision intentionally changes the generated score and PCM; schema-4 favorites require earlier firmware for faithful replay.
 
+## Phrasing, orchestration and random play · schema 7
+
+- Two-note answers resolve before a rest. One response bar per full eight-bar exchange leaves the accompaniment alone. The seed places that gap on the second or sixth bar, starting with the sixth.
+- Velocity shapes the electric piano attack. Local noise adds pick, hammer and breath transients. Nylon decays more slowly, flute vibrato enters after 80 ms and the vibraphone tremolo varies by note. The pad sits lower under the melody.
+- The controller resolves mood ensembles before playback. Favorites store the concrete choices. Desktop exports use the same mood defaults unless overridden by tone flags.
+- The hats vary in accent and length. The last offbeat can open up, with greater probability in Sunny than Night. Ghost snares lead into selected backbeats and a two-hit pickup ends the breakdown.
+- In bars 20 and 28 (counting from one), the chord instrument takes the lead answer. If both tones match, a contrasting piano or vibraphone answers. Each voice retains its own tone through release. Bar 37 brings back the original hook rhythm, register and contour over the current harmony.
+- R chooses a new setup and starts it with a short fade. N retains the setup and schedules another seed at the next bar. Schema-6 favorites use the previous generator, synthesis and drum profiles. The same score plays on both engines for either schema.
+
 ## Singable melody and tape character · schema 6
 
 Version 0.1.11-dev changes the score and the PCM stream. `lofi5-` favorites stay listed as `OLD`; replaying them needs 0.1.10-dev or earlier. The user asked for music that is more melodic and more recognisably lofi. The rules below describe what the composer and mixer now do. Whether the result sounds better is a listening judgment that has not been made on the device.

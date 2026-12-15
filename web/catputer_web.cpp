@@ -37,6 +37,7 @@ void catputer_init(std::uint32_t seedHigh, std::uint32_t seedLow, std::uint32_t 
     lofi::Config config{};
     config.seed = joined(seedHigh, seedLow);
     config.mood = moodFrom(mood);
+    lofi::applyMoodInstruments(config);
     if (engine == nullptr) {
         engine = new (engineStorage) lofi::Engine(config);
     } else {
@@ -77,6 +78,7 @@ void catputer_set_mood(std::uint32_t mood) {
         config.seed = queuedSeed;
     }
     config.mood = moodFrom(mood);
+    lofi::applyMoodInstruments(config);
     engine->requestConfig(config);
 }
 

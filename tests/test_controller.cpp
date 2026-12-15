@@ -23,6 +23,47 @@ lofi::Snapshot snapshotFor(lofi::Controller& controller, std::uint16_t audibleBp
 int main() {
     using namespace lofi;
 
+    Controller shuffle(42);
+    shuffle.saved.settings.volume = 130;
+    shuffle.saved.settings.texture = 37;
+    shuffle.saved.settings.brightness = 45;
+    shuffle.saved.settings.bpm = 143;
+    auto pausedShuffle = snapshotFor(shuffle, 143, 143);
+    pausedShuffle.paused = true;
+    shuffle.setSnapshot(pausedShuffle);
+    shuffle.key('s');
+    for(int i=0;i<4;++i) shuffle.key('.');
+    shuffle.key('\n');
+    const auto first = shuffle.key('R');
+    assert(first.kind == ActionKind::Shuffle && first.config.seed != pausedShuffle.config.seed);
+    const auto second = shuffle.key('r');
+    assert(second.kind == ActionKind::Shuffle && second.config.seed != first.config.seed);
+    assert(second.config.keysTone != second.config.leadTone && validConfig(second.config));
+    assert(second.config.meter != MusicMeter::Auto && second.config.bpm == 0);
+    assert(shuffle.saved.settings.volume == 130 && shuffle.saved.settings.brightness == 45);
+    assert(shuffle.view.sleepTimerActive && shuffle.view.sleepSecondsRemaining == 1800);
+    assert(!shuffle.saved.settings.autoInstruments && shuffle.view.screen == Screen::Radio);
+    assert(second.config.texture == 37 && shuffle.dirty);
+    Engine player(pausedShuffle.config);
+    player.pause(true);
+    std::int16_t buffer[1024]{};
+    player.render(buffer,1024);
+    applyAction(player,first);
+    applyAction(player,second);
+    player.render(buffer,1024);
+    assert(!player.snapshot().paused && player.config().seed == second.config.seed);
+    shuffle.key('f'); // Even before the next audio snapshot.
+    shuffle.key('l');
+    const auto replay = shuffle.key('\n');
+    assert(replay.restartSession && replay.config.seed == second.config.seed);
+    assert(replay.config.meter == second.config.meter && replay.config.mood == second.config.mood);
+    assert(replay.config.keysTone == second.config.keysTone && replay.config.leadTone == second.config.leadTone);
+    assert(replay.config.bassTone == second.config.bassTone && replay.config.soundEngine == second.config.soundEngine);
+    assert(shuffle.key('n').kind == ActionKind::Next);
+    shuffle.tick(62000);
+    assert(shuffle.view.dimmed && shuffle.key('r').kind == ActionKind::None);
+    assert(shuffle.key('r').kind == ActionKind::Shuffle);
+
     Controller sunnyMenu(42);
     auto sunnySnapshot = snapshotFor(sunnyMenu, 78);
     sunnyMenu.key('m');
@@ -31,6 +72,9 @@ int main() {
     const auto sunnyAction = sunnyMenu.key('\n');
     assert(sunnyAction.kind == ActionKind::Config && sunnyAction.config.mood == Mood::Sunny);
     assert(sunnyMenu.saved.settings.mood == 3);
+    assert(sunnyAction.config.keysTone == Tone::ElectricPiano &&
+           sunnyAction.config.leadTone == Tone::NylonGuitar &&
+           sunnyAction.config.bassTone == BassTone::Upright);
     // Scene uses the audible snapshot, not a pending menu choice.
     sunnyMenu.populateView();
     assert(sunnyMenu.view.mood == 0);
@@ -68,7 +112,11 @@ int main() {
     c.key('l');
     assert(c.key('\n').kind == ActionKind::None);
     c.saved.favorites[0].engine = 0;
-    for (std::uint8_t schema = 1; schema < kSessionSchema; ++schema) {
+    c.saved.favorites[0].schema = 6;
+    c.key('l');
+    const auto oldReplay = c.key('\n');
+    assert(oldReplay.restartSession && oldReplay.config.schema == 6);
+    for (std::uint8_t schema = 1; schema < kFirstPlayableSchema; ++schema) {
         c.saved.favorites[0].schema = schema;
         c.key('l');
         assert(std::strstr(c.view.items[0], "OLD") != nullptr);
@@ -164,6 +212,7 @@ int main() {
     // Favorites retain and replay manual tempo, and the compact list stays
     // within the renderer's 26-character item budget.
     Controller favorite(UINT64_C(0x0badcafe));
+    favorite.saved.settings.autoInstruments = false;
     favorite.saved.settings.meter = MusicMeter::SixEight;
     favorite.saved.settings.keysTone = Tone::NylonGuitar;
     favorite.saved.settings.leadTone = Tone::WarmPad;
@@ -187,13 +236,13 @@ int main() {
     assert(favorite.saved.settings.bpm == 96);
     (void)favoriteSnapshot;
 
-    // Instrument selection is a separate four-row screen. Comma/slash and
+    // Instrument selection is a separate five-row screen. Comma/slash and
     // Enter cycle each bounded selector, and every edit coalesces into the
     // same next-bar Config action.
     Controller instruments(UINT64_C(0x33445566));
     snapshotFor(instruments, 88);
     instruments.key('i');
-    assert(instruments.view.screen == Screen::Instruments && instruments.view.itemCount == 4);
+    assert(instruments.view.screen == Screen::Instruments && instruments.view.itemCount == 5);
     auto chordChange = instruments.key('\n');
     assert(chordChange.kind == ActionKind::Config &&
            chordChange.config.keysTone == Tone::FeltPiano &&
@@ -214,6 +263,26 @@ int main() {
     auto previousMeter = instruments.key(',');
     assert(previousMeter.config.meter == MusicMeter::Auto);
     assert(instruments.view.items[3][0] == 'M');
+
+    assert(!instruments.saved.settings.autoInstruments);
+    instruments.key('m');
+    instruments.key('.');
+    const auto manualRain = instruments.key('\n');
+    assert(manualRain.config.leadTone == Tone::WarmPad && manualRain.config.bassTone == BassTone::Sub);
+    instruments.key('i');
+    for(int i=0;i<4;++i) instruments.key('.');
+    const auto autoRain = instruments.key('/');
+    assert(instruments.saved.settings.autoInstruments && autoRain.config.keysTone == Tone::FeltPiano);
+    assert(autoRain.config.leadTone == Tone::NylonGuitar && autoRain.config.bassTone == BassTone::Upright);
+    instruments.key('m');
+    instruments.key('.');
+    const auto autoNight = instruments.key('\n');
+    assert(autoNight.config.keysTone == Tone::WarmPad && autoNight.config.leadTone == Tone::SoftFlute &&
+           autoNight.config.bassTone == BassTone::Sub);
+    instruments.key('i');
+    const auto manualNight = instruments.key('/');
+    assert(!instruments.saved.settings.autoInstruments && manualNight.config.keysTone == Tone::SoftFlute);
+    assert(manualNight.config.leadTone == Tone::SoftFlute && manualNight.config.bassTone == BassTone::Sub);
 
     // Role levels are the engine's actual snapshot values, but paused and
     // muted views deliberately clear them before the renderer sees them.

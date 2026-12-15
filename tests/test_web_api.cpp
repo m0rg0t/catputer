@@ -59,6 +59,7 @@ void testMatchesTheEngine() {
     lofi::Config config{};
     config.seed = UINT64_C(0x0123456789abcdef);
     config.mood = lofi::Mood::Night;
+    lofi::applyMoodInstruments(config);
     auto reference = std::make_unique<lofi::Engine>(config);
     constexpr std::size_t frames = 32000u * 6u;
     std::vector<std::int16_t> expected(frames);

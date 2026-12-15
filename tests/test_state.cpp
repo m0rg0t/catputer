@@ -120,6 +120,22 @@ int main() {
     assert(sameState(state, decoded));
     assert(decoded.settings.volume == 300 && decoded.favorites[0].bpm == 123);
 
+    assert(decoded.settings.autoInstruments);
+    auto format5 = data;
+    format5[4] = kStateFormatSunny;
+    put32(format5.data() + 188, crc32(format5.data(), 188));
+    SavedState from5;
+    assert(!decodeState(format5.data(), format5.size(), from5)); // Future schema.
+    format5[31] = 6;
+    format5[13] = format5[28] = 3; // Sunny was supported by this format.
+    put32(format5.data() + 188, crc32(format5.data(), 188));
+    assert(decodeState(format5.data(), format5.size(), from5));
+    assert(!from5.settings.autoInstruments && from5.favorites[0].schema == 6);
+    assert(encodeState(from5, format5) && format5[4] == kStateFormatCurrent);
+    SavedState migrated;
+    assert(decodeState(format5.data(), format5.size(), migrated));
+    assert(!migrated.settings.autoInstruments && sameState(from5, migrated));
+
     // Format 4 already stores auto-dim and schema-5 favorites. Migration must
     // preserve both; the controller then lists such a favorite as OLD because
     // schema 6 composes a different tune from the same seed.
@@ -151,7 +167,7 @@ int main() {
     sunny.settings.mood = static_cast<std::uint8_t>(Mood::Sunny);
     sunny.favorites[0].mood = static_cast<std::uint8_t>(Mood::Sunny);
     std::array<std::uint8_t, kStateBytes> sunnyBytes{};
-    assert(encodeState(sunny, sunnyBytes) && sunnyBytes[4] == 5);
+    assert(encodeState(sunny, sunnyBytes) && sunnyBytes[4] == kStateFormatCurrent);
     assert(decodeState(sunnyBytes.data(), sunnyBytes.size(), from4));
     assert(sameState(sunny, from4));
     sunny.favorites[0].schema = 4;

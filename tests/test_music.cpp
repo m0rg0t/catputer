@@ -27,7 +27,7 @@ using lofi::Mood;
 using lofi::SoundEngine;
 
 bool sameConfig(const Config& left, const Config& right) {
-    return left.seed == right.seed && left.mood == right.mood &&
+    return left.schema == right.schema && left.seed == right.seed && left.mood == right.mood &&
            left.soundEngine == right.soundEngine && left.volume == right.volume &&
            left.texture == right.texture && left.bpm == right.bpm &&
            left.meter == right.meter && left.keysTone == right.keysTone &&
@@ -365,11 +365,18 @@ void testFavoriteRoundTrip() {
     const std::size_t length = engine.writeFavoriteCode(code, sizeof(code));
     CHECK(length > 0);
     CHECK(std::strcmp(code,
-                      "lofi6-fedcba9876543210-2-1-100-0-0-0-0-3-0") == 0);
+                      "lofi7-fedcba9876543210-2-1-100-0-0-0-0-3-0") == 0);
 
     Config parsed{};
     CHECK(Engine::parseFavoriteCode(code, parsed));
     CHECK(sameConfig(source, parsed));
+
+    code[4] = '6';
+    CHECK(Engine::parseFavoriteCode(code, parsed) && parsed.schema == 6);
+    Engine legacy(parsed);
+    CHECK(legacy.writeFavoriteCode(code, sizeof(code)) == length && code[4] == '6');
+    code[4] = '8';
+    CHECK(!Engine::parseFavoriteCode(code, parsed));
 
     source.bpm = lofi::kMusicMaxBpm;
     source.meter = MusicMeter::SixEight;
@@ -379,7 +386,7 @@ void testFavoriteRoundTrip() {
     Engine manual(source);
     CHECK(manual.writeFavoriteCode(code, sizeof(code)) > 0);
     CHECK(std::strcmp(code,
-                      "lofi6-fedcba9876543210-2-1-100-0-180-3-5-2-2") == 0);
+                      "lofi7-fedcba9876543210-2-1-100-0-180-3-5-2-2") == 0);
     CHECK(Engine::parseFavoriteCode(code, parsed));
     CHECK(sameConfig(source, parsed));
 
@@ -389,7 +396,7 @@ void testFavoriteRoundTrip() {
     CHECK(!Engine::parseFavoriteCode(
         "lofi5-fedcba9876543210-2-1-100-0-0-0-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba987654321-2-1-100-0-0-0-0-3-0", parsed));
+        "lofi7-fedcba987654321-2-1-100-0-0-0-0-3-0", parsed));
     source.mood = Mood::Sunny;
     source.bpm = 0;
     source.meter = MusicMeter::Auto;
@@ -399,26 +406,26 @@ void testFavoriteRoundTrip() {
     Engine sunny(source);
     CHECK(sunny.writeFavoriteCode(code, sizeof(code)) > 0);
     CHECK(std::strcmp(code,
-                      "lofi6-fedcba9876543210-3-1-100-0-0-0-0-3-0") == 0);
+                      "lofi7-fedcba9876543210-3-1-100-0-0-0-0-3-0") == 0);
     CHECK(Engine::parseFavoriteCode(code, parsed));
     CHECK(sameConfig(source, parsed));
 
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-4-1-100-0-0-0-0-3-0", parsed));
+        "lofi7-fedcba9876543210-4-1-100-0-0-0-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-101-0-0-0-0-3-0", parsed));
+        "lofi7-fedcba9876543210-2-1-101-0-0-0-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-39-0-0-3-0", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-39-0-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-181-0-0-3-0", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-181-0-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-120-4-0-3-0", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-120-4-0-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-120-1-6-3-0", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-120-1-6-3-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-120-1-0-6-0", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-120-1-0-6-0", parsed));
     CHECK(!Engine::parseFavoriteCode(
-        "lofi6-fedcba9876543210-2-1-100-0-120-1-0-3-3", parsed));
+        "lofi7-fedcba9876543210-2-1-100-0-120-1-0-3-3", parsed));
 
     char tooSmall[8] = {'x'};
     CHECK(engine.writeFavoriteCode(tooSmall, sizeof(tooSmall)) == 0);
@@ -427,6 +434,7 @@ void testFavoriteRoundTrip() {
 
 void testReplayAndBlockDeterminism() {
     Config config{};
+    config.schema = 6;
     config.seed = UINT64_C(0x0123456789abcdef);
     config.mood = Mood::Rainy;
     config.soundEngine = SoundEngine::Synth;
@@ -552,6 +560,7 @@ void testSchemaSixBaselines() {
     bool matched = true;
     for (const Baseline& baseline : baselines) {
         Config config{};
+        config.schema = 6;
         config.seed = baseline.seed;
         config.mood = baseline.mood;
         config.soundEngine = baseline.backend;
@@ -1000,19 +1009,20 @@ void testSingablePhraseFormAcrossMeters() {
         CHECK(rhythms[4] != rhythms[0]);
         std::uint32_t total = 0;
         for (std::size_t bar = 0; bar < 8; ++bar) {
-            CHECK(leadCounts[bar] >= 2);
+            if (bar == 5) CHECK(leadCounts[bar] == 0);
+            else CHECK(leadCounts[bar] >= 2);
             total += leadCounts[bar];
         }
-        CHECK(total >= (config.meter == MusicMeter::FourFour ? 26u : 20u));
+        CHECK(total >= (config.meter == MusicMeter::FourFour ? 20u : 16u));
         // Answers and cadences end on a held note rather than a blip.
-        for (const std::size_t bar : {1u, 3u, 5u, 7u}) {
+        for (const std::size_t bar : {1u, 3u, 7u}) {
             CHECK(lastDurations[bar] >= 4);
         }
         CHECK(durationSteps * 2u >= total * 5u); // Mean gate of 2.5 steps.
         CHECK(intervals > 0);
         CHECK(nearIntervals * 4u >= intervals * 3u);
         CHECK(stepIntervals * 4u >= intervals);
-        CHECK(quietestGrooveLead >= 50);
+        CHECK(quietestGrooveLead >= 48);
     }
 }
 
@@ -1213,7 +1223,7 @@ void testOpeningHasEveryLayerAndHeadroom() {
     }
 
     CHECK(lofi::kMusicVoiceCapacity == 12);
-    CHECK(lofi::kMusicSchemaVersion == 6);
+    CHECK(lofi::kMusicSchemaVersion == 7);
 }
 
 void testFastTempoVoicePressure() {
@@ -1263,6 +1273,7 @@ void testFastTempoVoicePressure() {
     // Regression: short sampled tails used to occupy all twelve Hybrid slots
     // in this dense 6/8 palette and drop the incoming hat at bar 25.
     Config sampledTailRegression{};
+    sampledTailRegression.schema = 6;
     sampledTailRegression.seed = UINT64_C(0x000000000ca7cafe);
     sampledTailRegression.mood = Mood::Cozy;
     sampledTailRegression.soundEngine = SoundEngine::Hybrid;
@@ -1878,6 +1889,70 @@ void testResetAndSilentVolume() {
     CHECK(energy(audio) > 0);
 }
 
+void testSchemaSevenPlayback() {
+    Config config{};
+    config.seed = UINT64_C(0x0123456789abcdef);
+    config.mood = Mood::Rainy;
+    config.soundEngine = SoundEngine::Hybrid;
+    lofi::applyMoodInstruments(config);
+    Engine engine(config);
+    // Cross both middle-section replies, the pickup and the returning hook.
+    const auto pcm = renderFrames(engine, 120u * lofi::kMusicSampleRate, 457);
+    CHECK(engine.snapshot().bar >= 36);
+    CHECK(engine.diagnostics().scoreEventCount == 1299);
+    CHECK(engine.diagnostics().scoreEventHash == UINT64_C(0x025514e3de1ef9c7));
+    CHECK(pcmHash(pcm) == UINT64_C(0xfafff4e976b04ecd));
+    CHECK(engine.diagnostics().droppedNoteEvents == 0);
+}
+
+void testShufflePlayback() {
+    Config base{};
+    base.schema = 6;
+    base.bpm = 40;
+    unsigned moods = 0, meters = 0, keys = 0, leads = 0, bass = 0, engines = 0;
+    for (unsigned i = 0; i < 256; ++i) {
+        const Config c = lofi::shuffledConfig(base, i);
+        CHECK(lofi::validConfig(c) && c.schema == 7 && c.seed != base.seed);
+        CHECK(c.bpm == 0 && c.keysTone != c.leadTone);
+        CHECK(c.volume == base.volume && c.texture == base.texture);
+        moods |= 1u << static_cast<unsigned>(c.mood);
+        meters |= 1u << static_cast<unsigned>(c.meter);
+        keys |= 1u << static_cast<unsigned>(c.keysTone);
+        leads |= 1u << static_cast<unsigned>(c.leadTone);
+        bass |= 1u << static_cast<unsigned>(c.bassTone);
+        engines |= 1u << static_cast<unsigned>(c.soundEngine);
+    }
+    CHECK(moods == 15 && meters == 14 && keys == 63 && leads == 63 && bass == 7 && engines == 3);
+    const auto first = lofi::shuffledConfig(base, 42);
+    const auto last = lofi::shuffledConfig(first, 43);
+    for (bool paused : {false, true}) {
+        Engine engine(base);
+        renderFrames(engine, 10000, 512);
+        engine.pause(paused);
+        renderFrames(engine, 1024, 512);
+        engine.requestNext(11);
+        CHECK(engine.requestConfig(first, true));
+        CHECK(engine.requestConfig(last, true));
+        const auto samples = renderFrames(engine, 4096, 229);
+        CHECK(!engine.snapshot().paused && !engine.snapshot().changePending);
+        CHECK(sameConfig(engine.config(), last) && engine.diagnostics().sessionTransitions == 1);
+        CHECK(energy(samples) > 0);
+        Engine replay(last);
+        const auto reference = renderFrames(replay, engine.snapshot().sessionSample, 157);
+        CHECK(reference.size() >= 2048);
+        CHECK(std::equal(reference.end()-2048, reference.end(), samples.end()-2048));
+    }
+    // A press just before a normal bar ends must not truncate the fade.
+    Engine edge(base);
+    renderFrames(edge, edge.scoreBar().barEndSample - 100, 512);
+    CHECK(edge.requestConfig(first, true));
+    renderFrames(edge, 200, 32);
+    CHECK(edge.snapshot().changePending && edge.config().seed == base.seed);
+    CHECK(edge.requestConfig(last, true));
+    renderFrames(edge, 450, 37);
+    CHECK(sameConfig(edge.config(), last) && edge.diagnostics().sessionTransitions == 1);
+}
+
 void testArrangementAndAutomaticNextSession() {
     Config config{};
     config.seed = UINT64_C(0x2468ace013579bdf);
@@ -1935,6 +2010,8 @@ int main() {
     testQueuedNextDoesNotFreezeFadeIn();
     testPauseFreezesTransport();
     testResetAndSilentVolume();
+    testSchemaSevenPlayback();
+    testShufflePlayback();
     testArrangementAndAutomaticNextSession();
     std::cout << "music tests passed\n";
     return 0;

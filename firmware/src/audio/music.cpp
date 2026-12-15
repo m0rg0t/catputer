@@ -139,11 +139,14 @@ Config sanitized(Config config) noexcept {
         static_cast<std::uint8_t>(BassTone::Sub)) {
         config.bassTone = BassTone::Round;
     }
+    if (config.schema < kFirstPlayableSchema || config.schema > kMusicSchemaVersion) {
+        config.schema = kMusicSchemaVersion;
+    }
     return config;
 }
 
 bool sameExceptBpm(const Config& left, const Config& right) noexcept {
-    return left.seed == right.seed && left.mood == right.mood &&
+    return left.schema == right.schema && left.seed == right.seed && left.mood == right.mood &&
            left.soundEngine == right.soundEngine && left.volume == right.volume &&
            left.texture == right.texture && left.meter == right.meter &&
            left.keysTone == right.keysTone && left.leadTone == right.leadTone &&
@@ -224,6 +227,7 @@ struct Event {
 struct Voice {
     bool active = false;
     Instrument instrument = Instrument::Keys;
+    Tone tone = Tone::ElectricPiano;
     EnvelopeStage stage = EnvelopeStage::Attack;
     std::uint8_t note = 60;
     std::uint8_t priority = 0;
@@ -433,6 +437,8 @@ struct Engine::Impl {
 
     mutable std::atomic_flag commandLock = ATOMIC_FLAG_INIT;
     bool commandConfigPending = false;
+    bool commandPlayNow = false;
+    std::uint32_t quickFade = 0;
     Config commandConfig{};
     std::uint64_t commandConfigSequence = 0;
     bool commandNextPending = false;
@@ -835,7 +841,7 @@ struct Engine::Impl {
         current = sanitized(config);
         scoreRng.seed(mix64(current.seed ^
                             (static_cast<std::uint64_t>(current.mood) << 56) ^
-                            kMusicSchemaVersion));
+                            current.schema));
         timbreRng.seed(mix64(current.seed ^ UINT64_C(0x54494d4252455f31) ^
                              static_cast<std::uint64_t>(current.soundEngine)));
         textureRng.seed(mix64(current.seed ^ UINT64_C(0x544558545552455f)));
@@ -890,6 +896,7 @@ struct Engine::Impl {
         pendingChange = false;
         pendingRestartRequested = false;
         pendingApplyBar = 0;
+        quickFade = 0;
         transitionGain = resetCounters ? 1.0f : 0.0f;
         transitionFadeIn = resetCounters ? 0 : kFadeFrames;
         voiceSerial = 0;
@@ -969,6 +976,19 @@ struct Engine::Impl {
                            int note, int velocity, int velocityRadius) noexcept {
         // Keep these draws in schema order. Function argument evaluation order is
         // unspecified, so drawing inside addEvent(...) diverged between compilers.
+        if (current.schema >= 7 && instrument == Instrument::Hat && velocity >= 32) {
+            const bool bright = current.mood == Mood::Sunny;
+            const bool quiet = current.mood == Mood::Night;
+            const auto variation = mix64(current.seed ^ (std::uint64_t(barIndex) << 8) ^ step);
+            const bool open = step == stepsPerBar - 2 && (barIndex & 1u) &&
+                (variation % 8u) < (bright ? 6u : quiet ? 2u : 4u);
+            if (open) {
+                note = 46;
+                durationSteps = 2;
+            }
+            velocity += (bright ? 4 : quiet ? -5 : 0) +
+                        ((variation & 16u) ? 3 : -4);
+        }
         const int timingOffset = timingBias + scoreRng.centered(timingRadius);
         const int adjustedVelocity = velocity + scoreRng.centered(velocityRadius);
         addEvent(step, timingOffset, durationSteps, instrument, note,
@@ -1203,6 +1223,21 @@ struct Engine::Impl {
             }
         }
 
+        if (current.schema >= 7) {
+            // A quiet pickup before the backbeat. Leave the sparse sections
+            // alone, except for a two-hit lead-in to the returning theme.
+            const auto chance = mix64(current.seed ^ barIndex ^ UINT64_C(0x4452554d)) % 8u;
+            const unsigned density = current.mood == Mood::Sunny ? 4u :
+                current.mood == Mood::Cozy ? 3u : current.mood == Mood::Rainy ? 2u : 1u;
+            if (barIndex == 35u) {
+                addHumanizedEvent(stepsPerBar - 3, 0, 12, 1, Instrument::Snare, 38, 32, 3);
+                addHumanizedEvent(stepsPerBar - 1, 0, 12, 1, Instrument::Snare, 38, 53, 4);
+            } else if (fullSection && chance < density) {
+                const auto pickup = meter == MusicMeter::FourFour ? 11u :
+                                    meter == MusicMeter::ThreeFour ? 7u : 5u;
+                addHumanizedEvent(pickup, 0, 14, 1, Instrument::Snare, 38, 25, 4);
+            }
+        }
         generateLead(section, harmony);
         trimLeadGates();
     }
@@ -1288,7 +1323,10 @@ struct Engine::Impl {
 
         for (std::uint8_t note = 0; note < cell.count; ++note) {
             const int accent = (note == 0 ? 4 : 0) + (cell.gates[note] >= 4u ? 2 : 0);
-            const int adjusted = velocity + accent + scoreRng.centered(3);
+            // Lean into the opening and let the end of each answer recede.
+            const int expression = current.schema < 7 ? 0 :
+                note == 0 ? 4 : note == last ? -4 : note % 2 ? -2 : 1;
+            const int adjusted = velocity + accent + expression + scoreRng.centered(3);
             addEvent(cell.steps[note], 0, cell.gates[note], Instrument::Lead,
                      pitches[note], adjusted);
         }
@@ -1297,7 +1335,11 @@ struct Engine::Impl {
 
     void generateLead(ArrangementSection section, const Harmony& harmony) noexcept {
         const std::size_t grid = meterIndex();
-        const std::uint8_t phraseBar = static_cast<std::uint8_t>(barIndex & 7u);
+        // Restart A at the return, even though the breakdown ends halfway
+        // through the original eight-bar grid.
+        const auto phrasePosition = current.schema >= 7 && section == ArrangementSection::Return
+            ? barIndex - 36u : barIndex;
+        const std::uint8_t phraseBar = static_cast<std::uint8_t>(phrasePosition & 7u);
         const LeadCell& cadenceCell = kCadenceCells[grid];
         if (section == ArrangementSection::Outro) {
             if ((barIndex & 1u) == 0u) {
@@ -1321,11 +1363,26 @@ struct Engine::Impl {
         // again with a closing answer, a contrasting idea, then the hook and a
         // cadence. Each later eight-bar block shifts the register slightly.
         static constexpr std::int8_t homeShift[4] = {0, 2, 0, -2};
-        const int home = leadHome + homeShift[(barIndex / 8u) & 3u];
+        const int home = leadHome + homeShift[(phrasePosition / 8u) & 3u];
         const int velocity = section == ArrangementSection::Intro ? 52 : 58;
         const LeadCell& hook = kHookCells[grid][hookCell];
         const LeadCell& answer = kAnswerCells[grid][answerCell];
         const LeadCell& secondAnswer = kAnswerCells[grid][(answerCell + 1u) % 3u];
+        // Leave a full bar for the accompaniment in each eight-bar exchange.
+        // Vary the gap without drawing from the harmony or audio RNG streams.
+        const bool breathe = current.schema >= 7;
+        const bool earlyGap = barIndex >= 8u &&
+            ((current.seed >> ((barIndex / 8u) % 32u)) & 1u) != 0;
+        if (breathe && phraseBar == (earlyGap ? 1u : 5u)) {
+            return;
+        }
+        // Short answers are complete cells, so an approach always resolves.
+        static constexpr LeadCell replies[3][2] = {
+            {{2, {2, 4}, {2, 4}}, {2, {4, 8}, {4, 4}}},
+            {{2, {2, 4}, {2, 4}}, {2, {0, 4}, {3, 4}}},
+            {{2, {2, 6}, {4, 4}}, {2, {4, 6}, {2, 4}}},
+        };
+        const auto& reply = replies[grid][(answerCell + phraseBar / 2u) & 1u];
         switch (phraseBar) {
         case 0:
         case 2:
@@ -1333,11 +1390,11 @@ struct Engine::Impl {
             addLeadPhrase(hook, hookContour, false, home, velocity, false, harmony);
             break;
         case 1:
-            addLeadPhrase(answer, kFallingContour, false, lastLeadNote,
+            addLeadPhrase(breathe ? reply : answer, kFallingContour, false, lastLeadNote,
                           velocity - 2, false, harmony);
             break;
         case 3:
-            addLeadPhrase(answer, kFallingContour, false, lastLeadNote,
+            addLeadPhrase(breathe ? reply : answer, kFallingContour, false, lastLeadNote,
                           velocity - 2, true, harmony);
             break;
         case 4:
@@ -1376,6 +1433,8 @@ struct Engine::Impl {
             return;
         }
         const bool hasConfig = commandConfigPending;
+        const bool playNow = commandPlayNow;
+        commandPlayNow = false;
         const Config requestedConfig = commandConfig;
         const std::uint64_t configSequence = commandConfigSequence;
         const bool hasNext = commandNextPending;
@@ -1417,6 +1476,16 @@ struct Engine::Impl {
                 pendingConfig.seed = nextExplicit ? requestedSeed :
                     mix64(pendingConfig.seed ^ UINT64_C(0x4e4558545f534553));
             }
+        }
+        if (playNow && !quickFade) {
+            quickFade = pauseGain == 0.0f ? 1u : kFadeFrames;
+        }
+        if (quickFade) {
+            // Coalesce repeated shuffles without restarting the fade. If a
+            // normal bar ends first, finish the fade across that boundary.
+            pendingRestartRequested = true;
+            pendingApplyBar = barIndex + 1;
+            return;
         }
         if (pendingChange && !pendingRestartRequested &&
             pendingConfig.bpm == current.bpm &&
@@ -1565,6 +1634,17 @@ struct Engine::Impl {
         return samples != nullptr && index < sampleCount ? &samples[index] : nullptr;
     }
 
+    Tone melodyTone() const noexcept {
+        // Let the chord player answer during the middle section. Keep the
+        // opening and the reprise in the user's chosen lead voice.
+        if (current.schema >= 7 && sectionForBar(barIndex, sessionBars) == ArrangementSection::Melody &&
+            (barIndex & 7u) == 3u) {
+            if (current.keysTone != current.leadTone) return current.keysTone;
+            return current.leadTone == Tone::FeltPiano ? Tone::Vibraphone : Tone::FeltPiano;
+        }
+        return current.leadTone;
+    }
+
     void startVoice(const Event& event) noexcept {
         if (event.instrument == Instrument::Lead) {
             // The melody is one line: a new note hands the previous one a
@@ -1603,7 +1683,8 @@ struct Engine::Impl {
         case Instrument::Keys:
         case Instrument::Lead: {
             const bool lead = event.instrument == Instrument::Lead;
-            const Tone tone = lead ? current.leadTone : current.keysTone;
+            const Tone tone = lead ? melodyTone() : current.keysTone;
+            voice->tone = tone;
             const ToneEnvelope profile = toneEnvelope(tone, lead);
             voice->attackIncrement = profile.attackIncrement;
             voice->sustain = profile.sustain;
@@ -1611,6 +1692,17 @@ struct Engine::Impl {
                 ? 0.99988f : profile.decay;
             voice->release = harmonicRelease(profile.release);
             voice->gain = profile.gain;
+            if (current.schema >= 7) {
+                if (tone == Tone::NylonGuitar) {
+                    voice->decay = 0.99976f;
+                    voice->sustain = 0.115f;
+                    voice->gain = lead ? 0.236f : 0.19f;
+                } else if (!lead && tone == Tone::WarmPad) {
+                    voice->gain = 0.098f;
+                } else if (lead && tone == Tone::SoftFlute) {
+                    voice->gain = 0.148f;
+                }
+            }
             break;
         }
         case Instrument::Bass: {
@@ -1644,6 +1736,11 @@ struct Engine::Impl {
             voice->decay = 0.989f;
             voice->release = 0.965f;
             voice->gain = 0.075f;
+            if (current.schema >= 7) {
+                const bool sampled = current.soundEngine == SoundEngine::Hybrid;
+                voice->gain = sampled ? 0.32f : 0.075f;
+                voice->decay = event.note == 46 ? 0.99865f : sampled ? 0.9975f : 0.989f;
+            }
             break;
         case Instrument::Rim:
             voice->attackIncrement = 1.0f;
@@ -1651,6 +1748,10 @@ struct Engine::Impl {
             voice->decay = 0.982f;
             voice->release = 0.94f;
             voice->gain = 0.115f;
+            if (current.schema >= 7 && current.soundEngine == SoundEngine::Hybrid) {
+                voice->decay = 0.993f;
+                voice->gain = 0.21f;
+            }
             voice->phaseIncrement = static_cast<std::uint32_t>(1520.0f * kPhaseScale);
             break;
         }
@@ -1659,9 +1760,7 @@ struct Engine::Impl {
             if (event.instrument == Instrument::Keys || event.instrument == Instrument::Lead) {
                 // Keep the electric-piano source specific to that tone. The
                 // other selected pitched profiles are procedural in both engines.
-                const Tone tone = event.instrument == Instrument::Keys
-                    ? current.keysTone : current.leadTone;
-                voice->sample = tone == Tone::ElectricPiano ? keySampleFor(event.note) : nullptr;
+                voice->sample = voice->tone == Tone::ElectricPiano ? keySampleFor(event.note) : nullptr;
                 if (voice->sample != nullptr && voice->sample->data != nullptr &&
                     voice->sample->frames != 0) {
                     voice->sampleActive = true;
@@ -1728,10 +1827,24 @@ struct Engine::Impl {
         switch (voice.instrument) {
         case Instrument::Keys:
         case Instrument::Lead: {
-            const Tone tone = voice.instrument == Instrument::Keys
-                ? current.keysTone : current.leadTone;
-            const float tonal = renderTone(tone, voice.phase, voice.age);
+            const Tone tone = voice.tone;
+            const bool expressive = current.schema >= 7;
+            const float tonal = renderExpressiveTone(tone, voice.phase, voice.age,
+                expressive ? voice.velocity : -1.0f, voice.noiseState);
             signal = tonal;
+            if (expressive && voice.age < 2400u &&
+                (tone == Tone::NylonGuitar || tone == Tone::FeltPiano || tone == Tone::SoftFlute)) {
+                // The pick, hammer and breath use only this voice's noise source.
+                const bool flute = tone == Tone::SoftFlute;
+                const unsigned length = flute ? 2400u : tone == Tone::FeltPiano ? 900u : 530u;
+                if (voice.age < length) {
+                    const float noise = signedNoise(voice.noiseState);
+                    voice.filter += (flute ? 0.38f : 0.16f) * (noise - voice.filter);
+                    const float transient = tone == Tone::NylonGuitar ?
+                        0.13f * noise : (flute ? 0.18f : 0.16f) * voice.filter;
+                    signal += transient * (1.0f - static_cast<float>(voice.age) / length);
+                }
+            }
             if (current.soundEngine == SoundEngine::Hybrid && voice.sample != nullptr) {
                 // The synthesized bed stays at its original blend level even
                 // after the one-shot ends; otherwise it jumps from 0.32 to 1.0.
@@ -2039,8 +2152,43 @@ bool validBpm(std::uint16_t bpm) noexcept {
     return bpm == 0 || (bpm >= kMusicMinBpm && bpm <= kMusicMaxBpm);
 }
 
+void applyMoodInstruments(Config& config) noexcept {
+    struct Ensemble { Tone keys; Tone lead; BassTone bass; };
+    static constexpr Ensemble ensembles[] = {
+        {Tone::ElectricPiano, Tone::Vibraphone, BassTone::Round},
+        {Tone::FeltPiano, Tone::NylonGuitar, BassTone::Upright},
+        {Tone::WarmPad, Tone::SoftFlute, BassTone::Sub},
+        {Tone::ElectricPiano, Tone::NylonGuitar, BassTone::Upright},
+    };
+    static_assert(sizeof(ensembles) / sizeof(ensembles[0]) == kMoodCount);
+    const auto index = static_cast<std::uint8_t>(config.mood);
+    const auto& ensemble = ensembles[index < kMoodCount ? index : 0];
+    config.keysTone = ensemble.keys;
+    config.leadTone = ensemble.lead;
+    config.bassTone = ensemble.bass;
+}
+
+Config shuffledConfig(Config base, std::uint64_t entropy) noexcept {
+    Rng choices;
+    choices.seed(mix64(entropy));
+    base.schema = kMusicSchemaVersion;
+    const auto seed = choices.next64();
+    base.seed = seed == base.seed ? seed + 1u : seed;
+    base.mood = static_cast<Mood>(choices.bounded(kMoodCount));
+    base.soundEngine = static_cast<SoundEngine>(choices.bounded(2));
+    base.meter = static_cast<MusicMeter>(1u + choices.bounded(3));
+    base.bpm = 0; // Let the seed choose a tempo in the new mood's range.
+    const auto keys = choices.bounded(6);
+    const auto lead = choices.bounded(5);
+    base.keysTone = static_cast<Tone>(keys);
+    base.leadTone = static_cast<Tone>(lead < keys ? lead : lead + 1u);
+    base.bassTone = static_cast<BassTone>(choices.bounded(3));
+    return base;
+}
+
 bool validConfig(const Config& config) noexcept {
-    return static_cast<std::uint8_t>(config.mood) < kMoodCount &&
+    return config.schema >= kFirstPlayableSchema && config.schema <= kMusicSchemaVersion &&
+           static_cast<std::uint8_t>(config.mood) < kMoodCount &&
            static_cast<std::uint8_t>(config.soundEngine) <=
                static_cast<std::uint8_t>(SoundEngine::Hybrid) &&
            validBpm(config.bpm) && validMeter(config.meter) &&
@@ -2076,6 +2224,7 @@ void Engine::reset(const Config& config) noexcept {
     while (state.commandLock.test_and_set(std::memory_order_acquire)) {
     }
     state.commandConfigPending = false;
+    state.commandPlayNow = false;
     state.commandNextPending = false;
     state.pauseCommandPending = false;
     state.commandLock.clear(std::memory_order_release);
@@ -2083,7 +2232,7 @@ void Engine::reset(const Config& config) noexcept {
     state.publish();
 }
 
-bool Engine::requestConfig(const Config& config) noexcept {
+bool Engine::requestConfig(const Config& config, bool playNow) noexcept {
     if (!validConfig(config)) {
         return false;
     }
@@ -2093,6 +2242,11 @@ bool Engine::requestConfig(const Config& config) noexcept {
     state.commandConfig = sanitized(config);
     state.commandConfigSequence = ++state.commandSequence;
     state.commandConfigPending = true;
+    if (playNow) {
+        state.commandPlayNow = true;
+        state.pauseCommandPending = true;
+        state.pauseCommand = false;
+    }
     state.commandLock.clear(std::memory_order_release);
     return true;
 }
@@ -2142,6 +2296,10 @@ void Engine::render(std::int16_t* output, std::size_t frames) noexcept {
             continue;
         }
 
+        if (state.quickFade && --state.quickFade == 0) {
+            ++state.sessionTransitions;
+            state.startSession(state.pendingConfig, false);
+        }
         if (state.sessionSample >= state.barEndSample()) {
             state.advanceBar();
         }
@@ -2251,7 +2409,12 @@ void Engine::render(std::int16_t* output, std::size_t frames) noexcept {
         const std::uint64_t remaining = end > state.sessionSample ?
             end - state.sessionSample : 0;
         const bool fadeOutNow = wantsTransition && remaining <= kFadeFrames;
-        if (fadeOutNow) {
+        if (state.quickFade) {
+            const auto fadeRemaining = fadeOutNow ?
+                std::min<std::uint64_t>(state.quickFade, remaining) : state.quickFade;
+            state.transitionGain = std::min(state.transitionGain,
+                static_cast<float>(fadeRemaining) / static_cast<float>(kFadeFrames));
+        } else if (fadeOutNow) {
             state.transitionGain = std::min(
                 state.transitionGain,
                 static_cast<float>(remaining) / static_cast<float>(kFadeFrames));
@@ -2401,7 +2564,8 @@ std::size_t Engine::writeFavoriteCode(char* output, std::size_t capacity) const 
     const Config saved = config();
     char local[kFavoriteCodeCapacity]{};
     char* cursor = local;
-    const char prefix[] = "lofi6-";
+    char prefix[] = "lofi0-";
+    prefix[4] = static_cast<char>('0' + saved.schema);
     for (char character : prefix) {
         if (character != '\0') {
             *cursor++ = character;
@@ -2439,7 +2603,9 @@ std::size_t Engine::writeFavoriteCode(char* output, std::size_t capacity) const 
 }
 
 bool Engine::parseFavoriteCode(const char* text, Config& output) noexcept {
-    if (text == nullptr || std::strncmp(text, "lofi6-", 6) != 0) {
+    if (text == nullptr || std::strncmp(text, "lofi", 4) != 0 ||
+        text[4] < '0' + kFirstPlayableSchema || text[4] > static_cast<char>('0' + kMusicSchemaVersion) ||
+        text[5] != '-') {
         return false;
     }
     const char* cursor = text + 6;
@@ -2509,6 +2675,7 @@ bool Engine::parseFavoriteCode(const char* text, Config& output) noexcept {
     if (*cursor != '\0') {
         return false;
     }
+    output.schema = static_cast<std::uint8_t>(text[4] - '0');
     output.seed = seed;
     output.mood = mood;
     output.soundEngine = soundEngine;
